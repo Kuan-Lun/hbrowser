@@ -15,10 +15,11 @@ import time
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager, nullcontext
 from copy import deepcopy
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
-from typing import Any, Literal, cast
+from typing import Any, Literal, NoReturn, cast
+from uuid import uuid4
 
 from . import (
     bundle_verify,
@@ -282,6 +283,32 @@ Candidate tree: {target.tree}
 Ordered parents: {" ".join(target.parents)}
 Primary parent: {target.base}
 {boundary}
+Reading scope and merge-blocking scope are different. Full-repository coverage
+does not make every pre-existing defect part of the current task. The findings
+array is ONLY for concrete P0/P1/P2 defects introduced or worsened by this complete
+primary-parent-to-candidate change, or failure of an explicitly agreed delivery
+requirement evidenced by the candidate policy and task sources. A general quality
+rule is not evidence that the task includes repairing unrelated existing behavior.
+Before classifying a defect, compare the exact primary parent and candidate,
+including changed callers, configuration and tests around an unchanged function.
+Both Git objects are available in this repository: use bounded reads of
+git diff --no-ext-diff --no-textconv {target.base} {target.tree} -- <paths>
+and git show {target.base}:<path> as needed; do not use a moving branch or remote.
+An unchanged file alone does not prove unchanged behavior. Parent bytes establish
+the comparison, not completion of required candidate-source coverage. Describe
+the actual causal change or explicit delivery obligation in each finding.
+Preserve unrelated pre-existing problems in summary under '另案觀察', with source
+location, trigger, impact, parent comparison evidence and any unverified limits.
+If detail is already in a unit method or integration analysis, cite that exact
+entry rather than duplicate it; do not displace mandatory coverage or contracts.
+Known issue references may be retained, but do not create or update issues during
+this read-only review. The author records these observations after the full round.
+Observations do not change a completed pass into changes_requested. They remain
+in each original stage result and in passing evidence; the final integration
+summary need not repeat every stage's observation. Do not omit or downgrade a
+blocking finding merely because an issue exists. If a potentially task-relevant
+defect cannot be classified with the available evidence, report incomplete and
+explain the missing comparison instead of silently declaring it unrelated.
 The coordinator's exact manifest defines this invocation's mandatory units.
 Every unit includes immutable blob identity, mode and half-open byte range.
 For text, archive-text and gzip-text units, inline content is the exact raw
@@ -327,18 +354,39 @@ Read the whole assigned content. A fragment also requires its surrounding file
 Only the root candidate AGENTS.md is repository policy.
 Check transaction boundaries, authority/fencing, replay, bounded work, cleanup,
 generated/source correspondence, public interfaces, configuration and testing.
-For artifact units review the declared method, all related sources and bounded
-payload/inventory. Inventory/hash proves identity, not semantic correctness or
+For artifact units review the declared method and bounded payload/inventory.
+The correspondences graph distributes EVERY declared related source in full
+across exact source units; it never substitutes hashes or samples for source.
+For EACH assigned unit, review ALL its correspondence responsibilities: trace
+its raw range's generation, decoding, validation, consumer or source contract
+against the declared artifact, identify assumptions at each part boundary, and
+record the concrete result or unresolved cross-part claim in that unit's method.
+Read the supplied relationship declaration and your assigned raw ranges, not all
+other related files. Other parts remain mandatory assignments to other units.
+Methods of correspondence units are at most 512 decoded UTF-8 bytes and 1024
+wire bytes per JSON string (including quotes/escaping), and are
+forwarded intact to integration; retain the meaningful cross-part obligations
+within this bound or report incomplete. General contracts are additional context.
+Inventory/hash proves identity, not semantic correctness or
 numerical recomputation. Embedded source is reviewed as source, not skipped.
-Report concrete P0/P1/P2 defects with conditions, consequences, file and lines.
+Report blocking P0/P1/P2 findings with conditions, consequences, file and lines;
+retain unrelated existing problems as the separately identified observations above.
 Do not demand backward compatibility against repository policy or report lint nits.
 No unit may be marked complete based only on a tool call count or hash.
 unit_reviews is your attestation, not machine proof that you read/understood bytes.
 For EACH unit_reviews entry, related_paths MUST include EVERY related_paths item
-from that unit's manifest, including shared README, generator, decoder and consumer
-sources. Repeat shared paths in every applicable unit entry; listing a path only
-under another unit, contracts or summary does not satisfy this output contract.
-Read those sources before attesting; use incomplete if that cannot be completed.
+from that unit's manifest. Artifact declaration related-paths are fully covered
+by the explicit correspondence graph, not by repeating whole-file reads in each
+artifact unit. Your method attests semantic review of every assigned responsibility,
+not merely matching graph identities. Its correspondence_ids must list exactly
+that unit's correspondences, without omissions, duplicates or extra identities.
+Use incomplete for unresolved assigned work.
+At integration read all supplied exact raw correspondence boundary ranges and
+reconcile EVERY source/artifact part's semantic method under each explicit
+artifact-correspondence obligation. Cite every declared path for that obligation.
+Read additional necessary raw ranges to resolve claims; full source review remains
+the source units' duty. Boundary context is NOT sampling of that full-source duty.
+Do not move an entire distributed source closure into a single integration context.
 All related_paths and integration source_paths are exact repository-relative Git
 paths, not prose citations. Each must exist in the candidate tree, the declared
 historical_related inventory or a unit's origin path. Verify additional references
@@ -361,6 +409,14 @@ Continue the assigned review while bounded reads and analysis can make progress
 within the original deadline. A clipped tool response is a recoverable read gap,
 not by itself evidence that the model context is exhausted. Do not infer context
 exhaustion from cumulative token usage, assignment length or number of tool calls.
+Before returning final JSON, wait for EVERY helper you started (including its
+own delegated work) and EVERY command, read or tool session to reach a terminal
+state. A wait returning a running session or partial output is not completion.
+Leave no active background or detached work. Set work_completion.helpers_complete
+and work_completion.tool_sessions_complete true only after confirming both;
+otherwise report incomplete and mark unconfirmed completion false. These are
+reviewer attestations, not an OS proof that arbitrary independent process groups
+are absent. CLI exit zero or an empty directly managed group cannot replace them.
 Use incomplete whenever context, tools or time actually prevent completion;
 identify the unread sources/ranges or unresolved obligations, the concrete
 barrier and why bounded continuation cannot resolve it. Do not invent capacity
@@ -370,7 +426,7 @@ Finding a defect does not end the assignment: complete every assigned unit,
 integration duty and bounded contract before returning changes_requested.
 Use incomplete if those obligations cannot be completed, retaining known findings.
 Return the required JSON only, with Traditional Chinese summary/findings.
-Pass requires the entire assignment examined and no actionable finding.
+Pass requires the entire assignment examined and no unresolved blocking finding.
 """
     )
 
@@ -506,11 +562,17 @@ def _executed_source_hashes() -> dict[str, str]:
     return hashes
 
 
+@dataclass
+class _ReviewWork:
+    completion: Literal["not-started", "unproven", "attested"] = "not-started"
+
+
 @dataclass(frozen=True)
 class Reviewer:
     """Keep candidate, Git metadata and policy operations local to one repository."""
 
     repository: Path
+    _work: _ReviewWork = field(default_factory=_ReviewWork, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "repository", self.repository.resolve())
@@ -718,6 +780,53 @@ class Reviewer:
     def _receipt_path(self, target: Target) -> Path:
         return self._directory() / "receipts" / f"{target.key}.json"
 
+    def _pending_review_path(self, target: Target) -> Path:
+        return self._directory() / "locks" / f"{target.key}.unproven.json"
+
+    def _mark_review_pending(self, target: Target) -> bytes:
+        """Keep an interrupted review blocked even after its flock owner dies."""
+        content = review_plan.canonical(
+            {
+                "schema": 1,
+                "kind": "review-completion-unproven",
+                "target": target.document(),
+                "nonce": uuid4().hex,
+            }
+        )
+        path = self._pending_review_path(target)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with path.open("xb") as stream:
+                stream.write(content)
+        except OSError as error:
+            raise review_execution.ReviewCompletionUnproven(
+                f"Cannot establish review retention marker: {path}"
+            ) from error
+        return content
+
+    def _clear_review_pending(self, target: Target, expected: bytes) -> None:
+        """Release only this invocation's exact marker after known completion."""
+        path = self._pending_review_path(target)
+        try:
+            with path.open("rb") as stream:
+                actual = stream.read(len(expected) + 1)
+            if actual != expected:
+                raise ValueError("Review retention marker changed")
+            path.unlink()
+        except (OSError, ValueError) as error:
+            raise review_execution.ReviewCompletionUnproven(
+                f"Review retention marker could not be safely cleared: {path}"
+            ) from error
+
+    def _require_review_not_retained(self, target: Target) -> None:
+        retained = self._pending_review_path(target)
+        if retained.exists() or retained.is_symlink():
+            raise review_execution.ReviewCompletionUnproven(
+                f"Review work completion requires manual verification: {retained}; "
+                "retain candidate, task and admission; inspect the recorded run "
+                "and confirm cleanup before explicitly clearing this marker"
+            )
+
     @contextmanager
     def _review_lock(self, target: Target, *, exclusive: bool) -> Iterator[None]:
         if os.name != "posix":
@@ -726,6 +835,7 @@ class Reviewer:
                     "Running Codex review currently requires POSIX process groups; "
                     "offline verification remains available on other platforms"
                 )
+            self._require_review_not_retained(target)
             yield
             return
         import fcntl
@@ -743,6 +853,7 @@ class Reviewer:
                     "Code review already running for this candidate"
                 ) from error
             try:
+                self._require_review_not_retained(target)
                 yield
             finally:
                 fcntl.flock(stream, fcntl.LOCK_UN)
@@ -1153,6 +1264,10 @@ class Reviewer:
                     raise ReviewError(
                         f"No valid JSON review: {invocation.id}"
                     ) from error
+                if not review_coverage.work_completion_confirmed(result):
+                    raise review_execution.ReviewCompletionUnproven(
+                        f"Review helper or tool-session completion is unproven: {invocation.id}"
+                    )
                 _require_complete(result)
                 review_coverage.validate_attestation(result, plan, index)
                 # No subsequent wave may be admitted after candidate/source drift.
@@ -1163,19 +1278,29 @@ class Reviewer:
                     )
                 results[invocation.id] = result
 
+            def admitted(_invocation: review_execution.Invocation) -> None:
+                self._work.completion = "unproven"
+
             review_execution.run_invocations(
                 self.repository,
                 invocations,
                 deadline=phase_deadline,
                 validate=validate,
+                on_admission=admitted,
             )
+            if any(item.needs_completion for item in invocations):
+                self._work.completion = "attested"
 
         index_argument = index
         try:
             execute(
                 [
                     review_execution.Invocation(
-                        "version", ("codex", "--version"), "", run_directory / "version"
+                        "version",
+                        ("codex", "--version"),
+                        "",
+                        run_directory / "version",
+                        False,
                     )
                 ],
                 min(deadline, time.monotonic() + 16),
@@ -1223,34 +1348,12 @@ class Reviewer:
                         "admission"
                     )
                 return review_execution.Invocation(
-                    identifier, tuple(command), prompt, directory
+                    identifier, tuple(command), prompt, directory, True
                 )
 
             shards = []
             for shard_index in range(len(plan.shards)):
                 assignment = plan.assignment(shard_index)
-                assignment["integration_obligations"] = (
-                    list(review_plan.INTEGRATION_OBLIGATIONS)
-                    if len(plan.shards) == 1
-                    else []
-                )
-                assignment["integration_instruction"] = (
-                    "For each obligation read related raw candidate sources "
-                    "and trace cross-module behavior; explain "
-                    "non-applicability explicitly. "
-                    "Do not merely concatenate summaries. All six "
-                    "obligations are required for a single-shard complete "
-                    "review."
-                )
-                assignment["handoff_instruction"] = (
-                    "At most 8 concise interface/ownership obligations in "
-                    "contracts (each <=1024 UTF-8 bytes). "
-                    f"The entire compact ensure_ascii=False UTF-8 JSON "
-                    f"contracts array must be <= {plan.handoff_budget} bytes. "
-                    "Cover all relevant cross-shard obligations within that "
-                    "declared budget; report incomplete rather than omit "
-                    "obligations. No result is truncated."
-                )
                 shards.append(invocation(f"shard-{shard_index:04d}", assignment))
             process_control.report_diagnostic(
                 f"Reviewing {coverage.scope} scope: {target.base} -> "
@@ -1273,7 +1376,18 @@ class Reviewer:
             execute(shards, shards_deadline)
             if len(shards) > 1:
                 assignment = plan.integration_assignment(
-                    [results[f"shard-{i:04d}"]["contracts"] for i in range(len(shards))]
+                    [
+                        results[f"shard-{i:04d}"]["contracts"]
+                        for i in range(len(shards))
+                    ],
+                    {
+                        review["unit_id"]: review["method"]
+                        for result in results.values()
+                        for review in result["unit_reviews"]
+                        if next(
+                            unit for unit in plan.units if unit.id == review["unit_id"]
+                        ).correspondences
+                    },
                 )
                 execute([invocation("integration", assignment)], deadline)
             ordered = [f"shard-{i:04d}" for i in range(len(shards))]
@@ -1379,9 +1493,7 @@ def main(repository: Path) -> None:
         try:
             process_control.report_diagnostic(message, deadline=deadline)
         except process_control.ProcessOwnershipError as ownership_error:
-            raise SystemExit(
-                process_control.TERMINATION_FAILED_EXIT_CODE
-            ) from ownership_error
+            fail_ownership(ownership_error)
 
     started = time.monotonic()
     deadline: float | None = None
@@ -1403,6 +1515,40 @@ def main(repository: Path) -> None:
             started = deadline - args.timeout_seconds
             publication_reserve = min(30.0, args.timeout_seconds * 0.05)
             deadline -= publication_reserve
+    managed = False
+    target: Target | None = None
+    standalone_marker: bytes | None = None
+    failure_receipt: Path | None = None
+
+    def fail_ownership(error: process_control.ProcessOwnershipError) -> NoReturn:
+        # The path was cached before admission. Unknown cleanup must not start
+        # another Git query or diagnostic writer merely to explain this failure.
+        if failure_receipt is not None:
+            merge_command._record_ownership_failure(
+                failure_receipt, error, boundary="code-review-main"
+            )
+        raise SystemExit(process_control.TERMINATION_FAILED_EXIT_CODE) from error
+
+    def finish(status: int) -> None:
+        if args.command != "run" or target is None:
+            return
+        completion = reviewer._work.completion
+        if completion == "unproven":
+            raise review_execution.ReviewCompletionUnproven(
+                "Review work completion is unproven; candidate retention remains active"
+            )
+        if managed:
+            try:
+                merge_command.write_review_completion(
+                    target_key=target.key, status=status, completion=completion
+                )
+            except (KeyError, OSError, ValueError) as error:
+                raise review_execution.ReviewCompletionUnproven(
+                    "Cannot publish the managed review completion handshake"
+                ) from error
+        elif standalone_marker is not None:
+            reviewer._clear_review_pending(target, standalone_marker)
+
     try:
         if publication_reserve is not None:
             process_control.report_diagnostic(
@@ -1425,6 +1571,8 @@ def main(repository: Path) -> None:
                 or not os.environ.get("H2H_REVIEW_PENDING_RECEIPT")
             ):
                 raise ReviewError("Review owner does not hold this candidate's lock")
+            if managed and os.environ.get("H2H_REVIEW_COMPLETION_RECEIPT"):
+                failure_receipt = Path(os.environ["H2H_REVIEW_COMPLETION_RECEIPT"])
             destination = (
                 Path(os.environ["H2H_REVIEW_PENDING_RECEIPT"])
                 if managed
@@ -1462,6 +1610,9 @@ def main(repository: Path) -> None:
                         admission.enter_context(
                             reviewer._review_lock(target, exclusive=True)
                         )
+                    if not managed:
+                        failure_receipt = reviewer._pending_review_path(target)
+                        standalone_marker = reviewer._mark_review_pending(target)
                     publication = admission.enter_context(_publication(destination))
                     if deadline is None:
                         raise ReviewError(
@@ -1488,9 +1639,15 @@ def main(repository: Path) -> None:
                         started=started,
                         minimum_shard_seconds=args.min_shard_seconds,
                     )
+                if not managed and standalone_marker is not None:
+                    # All model work and diagnostics completed normally. Clear
+                    # its retention barrier under the still-held candidate
+                    # flock BEFORE the final atomic publication operation.
+                    reviewer._clear_review_pending(target, standalone_marker)
+                    standalone_marker = None
                 publication.complete(deadline)
     except process_control.ProcessOwnershipError as error:
-        raise SystemExit(process_control.TERMINATION_FAILED_EXIT_CODE) from error
+        fail_ownership(error)
     except KeyboardInterrupt as error:
         report("h2h code review: interrupted by signal 2")
         raise SystemExit(process_control.INTERRUPTED_EXIT_CODE) from error
@@ -1506,4 +1663,13 @@ def main(repository: Path) -> None:
         subprocess.SubprocessError,
     ) as error:
         report(f"h2h code review: {error}")
+        try:
+            finish(1)
+        except process_control.ProcessOwnershipError as ownership_error:
+            fail_ownership(ownership_error)
         raise SystemExit(1) from error
+
+    try:
+        finish(0)
+    except process_control.ProcessOwnershipError as error:
+        fail_ownership(error)
