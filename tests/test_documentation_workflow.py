@@ -403,8 +403,9 @@ def test_full_merge_gate_requires_review_before_program_checks(
     assert _checks(repository) == ["verify"]
 
 
-def test_failed_review_aborts_candidate_without_running_full_gate(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("failure", ("finding", "cli-exit"))
+def test_failed_review_never_runs_full_gate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
 ) -> None:
     repository = _repository(tmp_path)
     _write(repository, "tests/example.py", "value = 1\n")
@@ -412,17 +413,48 @@ def test_failed_review_aborts_candidate_without_running_full_gate(
     primary = _git(repository, "rev-parse", "main")
     task = _git(repository, "rev-parse", "HEAD")
     (repository.parent / "checks.log").write_text("", encoding="utf-8")
-    monkeypatch.setenv("DOCUMENTATION_FAIL_REVIEW", "1")
+    monkeypatch.setenv("DOCUMENTATION_FAIL_REVIEW", failure)
 
     result = _run(repository, "scripts/git-flow-merge.sh")
 
     assert result.returncode != 0
-    assert "code review failed" in result.stderr
     assert _checks(repository) == ["run"]
     assert _git(repository, "rev-parse", "main") == primary
     assert _git(repository, "rev-parse", "docs/task") == task
-    assert _git(repository, "branch", "--show-current") == "docs/task"
-    assert not (repository / ".git/MERGE_HEAD").exists()
+    merge_head = repository / ".git/MERGE_HEAD"
+    admission = repository / ".git/h2h-merge-workflow.lock"
+    review = repository / ".git/h2h-review"
+    assert not list((review / "receipts").glob("*.json"))
+    if failure == "finding":
+        assert "code review failed" in result.stderr
+        assert "Code review completed with findings" in result.stderr
+        assert _git(repository, "branch", "--show-current") == "docs/task"
+        assert not merge_head.exists()
+        assert not admission.exists()
+        assert not list((review / "locks").glob("*.unproven.json"))
+        assert _git(repository, "status", "--porcelain") == ""
+        return
+
+    # An abnormal CLI exit cannot attest that its tools have finished. Preserve
+    # the candidate and both barriers even when managed process cleanup ends.
+    assert _git(repository, "branch", "--show-current") == "main"
+    assert merge_head.read_text(encoding="ascii") == task + "\n"
+    markers = list((review / "locks").glob("*.unproven.json"))
+    assert len(markers) == 1
+    marker_bytes = markers[0].read_bytes()
+    assert json.loads(marker_bytes)["kind"] == "review-completion-unproven"
+    owner_bytes = (admission / "owner.json").read_bytes()
+    index = _git(repository, "write-tree")
+
+    blocked = _run(repository, "scripts/git-flow-merge.sh", "--cleanup-only")
+
+    assert blocked.returncode != 0
+    assert "admission is already held" in blocked.stderr
+    assert (admission / "owner.json").read_bytes() == owner_bytes
+    assert markers[0].read_bytes() == marker_bytes
+    assert merge_head.read_text(encoding="ascii") == task + "\n"
+    assert _git(repository, "write-tree") == index
+    assert _checks(repository) == ["run"]
 
 
 @pytest.mark.parametrize("invalidation", ("receipt", "tree"))
